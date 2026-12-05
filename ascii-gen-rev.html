@@ -1,0 +1,1230 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ASCII Studio · PORTOKO</title>
+<meta name="description" content="Turn an animated GIF into colored CP437 block or ASCII art you can embed in any web page. Runs entirely in your browser.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;600;800&family=Atkinson+Hyperlegible+Mono:wght@400;600&family=Silkscreen:wght@400;700&display=swap">
+<style>
+/* PORTOKO tokens, theme "Malam" (dark) */
+:root {
+  color-scheme: dark;
+  --paper: #0a0a0a;
+  --surface: #161616;
+  --surface-sunk: #1d1d1b;
+  --ink: #f2f1ec;
+  --ink-dark: #111111;
+  --muted: #b8b8b0;
+  --line: #2e2e2b;
+  --brand-green: #1fa463;
+  --brand-green-deep: #0b6b3f;
+  --lime: #d9ff5c;
+  --status-ok-bg: #d9ff5c;   --status-ok-fg: #06381f;
+  --status-warn-bg: #ffe2cc; --status-warn-fg: #8a2e00;
+  --status-stop-bg: #ffdad6; --status-stop-fg: #9b1c1c;
+  --focus: #2430b8;
+  /* ring-focus, with an ink inner ring so the blue stays visible on dark paper */
+  --ring-focus: 0 0 0 2px var(--ink), 0 0 0 5px var(--focus);
+
+  --font-sans: "Atkinson Hyperlegible Next", system-ui, sans-serif;
+  --font-mono: "Atkinson Hyperlegible Mono", ui-monospace, monospace;
+  --font-display: Silkscreen, "Atkinson Hyperlegible Mono", monospace;
+  /* The art needs a mono font that has the CP437 block glyphs, same stack as the export */
+  --font-art: "Noto Sans Mono", Consolas, Menlo, "DejaVu Sans Mono", "Liberation Mono", "Courier New", monospace;
+
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 24px;
+  --radius-s: 10px; --radius-m: 18px; --radius-l: 22px; --radius-pill: 999px;
+  --target-min: 48px; --target-dense: 44px;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: var(--paper);
+  color: var(--ink);
+  font: 400 14px/1.45 var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+button, input { font: inherit; color: inherit; }
+[hidden] { display: none !important; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+.app {
+  height: 100vh;
+  height: 100dvh;
+  display: grid;
+  grid-template-columns: 320px minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-areas: "top top" "side stage" "foot foot";
+  gap: var(--space-3);
+  padding: var(--space-3);
+}
+
+/* Top bar */
+.top {
+  grid-area: top;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: 2px var(--space-2);
+  flex-wrap: wrap;
+}
+.brand { display: flex; align-items: baseline; gap: 10px; }
+.brand__name { margin: 0; font: 700 22px/1 var(--font-display); letter-spacing: .02em; }
+.brand__by { font-size: 13px; color: var(--muted); }
+.brand__by b { color: var(--brand-green); font-weight: 600; }
+.actions { display: flex; gap: var(--space-2); }
+
+/* Buttons: every tappable thing is a pill */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  height: var(--target-dense);
+  padding: 0 18px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--ink);
+  color: var(--paper);
+  font: 600 14px/1 var(--font-sans);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.btn svg { width: 16px; height: 16px; flex-shrink: 0; }
+.btn--secondary { background: transparent; color: var(--ink); border: 2px solid var(--line); }
+.btn--secondary:hover:not(:disabled) { border-color: var(--ink); }
+.btn--brand { background: var(--brand-green); color: var(--ink-dark); }
+.btn--brand:hover:not(:disabled) { background: #26b870; }
+.btn--icon { width: var(--target-dense); padding: 0; }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+.btn:focus-visible, .drop:focus-visible, .link:focus-visible, .viewport:focus-visible { outline: none; box-shadow: var(--ring-focus); }
+.key {
+  font: 600 12px/1 var(--font-mono);
+  padding: 4px 7px;
+  border-radius: var(--radius-s);
+  background: rgba(127, 127, 127, .22);
+}
+.link {
+  border: 0;
+  background: none;
+  padding: 4px 8px;
+  margin: -4px -8px;
+  border-radius: var(--radius-pill);
+  color: var(--muted);
+  font: 600 13px/1.3 var(--font-sans);
+  cursor: pointer;
+}
+.link:hover { color: var(--ink); }
+
+/* Sidebar */
+.side {
+  grid-area: side;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  overflow-y: auto;
+  min-height: 0;
+}
+.card { background: var(--surface); border-radius: var(--radius-l); padding: var(--space-4); }
+.card__head { display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--space-3); }
+.card h2 { margin: 0; font: 600 13px/1.3 var(--font-sans); color: var(--muted); }
+.card > h2 { margin-bottom: var(--space-3); }
+
+.drop {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 14px 16px;
+  border: 2px solid var(--line);
+  border-radius: var(--radius-m);
+  background: var(--surface-sunk);
+  text-align: left;
+  cursor: pointer;
+}
+.drop:hover { border-color: var(--brand-green); }
+.drop strong { font-size: 15px; font-weight: 600; }
+.drop span { font-size: 13px; color: var(--muted); }
+
+.meta {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 12px;
+  margin: var(--space-3) 0 0;
+  font-size: 13px;
+}
+.meta dt { color: var(--muted); }
+.meta dd { margin: 0; font: 500 13px/1.45 var(--font-mono); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Segmented choice built on real radios: keyboard and screen readers work for free */
+.seg {
+  display: grid;
+  grid-template-columns: repeat(var(--n, 2), 1fr);
+  gap: 4px;
+  margin: 0;
+  padding: 4px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--paper);
+}
+.seg label { position: relative; display: block; }
+.seg input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.seg span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 40px;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  color: var(--muted);
+  font: 600 13px/1 var(--font-sans);
+  text-align: center;
+}
+.seg label:hover span { color: var(--ink); }
+.seg input:checked + span { background: var(--ink); color: var(--paper); }
+.seg input:focus-visible + span { box-shadow: var(--ring-focus); }
+.hint { margin: 10px 0 0; font-size: 13px; color: var(--muted); }
+.hint b { font: 600 13px/1 var(--font-mono); color: var(--ink); }
+
+/* Sliders */
+.fields { display: flex; flex-direction: column; gap: 14px; }
+.field { display: grid; gap: 2px; }
+.field__head { display: flex; justify-content: space-between; align-items: baseline; font-size: 14px; }
+.field output { font: 600 13px/1 var(--font-mono); color: var(--ink); font-variant-numeric: tabular-nums; }
+input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 28px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+}
+input[type="range"]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: var(--line); }
+input[type="range"]::-moz-range-track { height: 4px; border-radius: 2px; background: var(--line); }
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 20px; height: 20px; margin-top: -8px;
+  border-radius: 50%; border: 2px solid var(--paper); background: var(--ink);
+}
+input[type="range"]::-moz-range-thumb { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--paper); background: var(--ink); }
+input[type="range"]:hover::-webkit-slider-thumb { background: var(--brand-green); }
+input[type="range"]:hover::-moz-range-thumb { background: var(--brand-green); }
+input[type="range"]:focus-visible { outline: none; }
+input[type="range"]:focus-visible::-webkit-slider-thumb { box-shadow: var(--ring-focus); }
+input[type="range"]:focus-visible::-moz-range-thumb { box-shadow: var(--ring-focus); }
+input[type="range"]:disabled { opacity: .45; cursor: not-allowed; }
+
+/* Stage */
+.stage {
+  grid-area: stage;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-height: 0;
+  background: var(--surface);
+  border-radius: var(--radius-l);
+  overflow: hidden;
+}
+.viewport {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 0;
+  margin: var(--space-3) var(--space-3) 0;
+  border-radius: var(--radius-m);
+  background: #000;
+  overflow: hidden;
+}
+#art {
+  margin: 0;
+  color: var(--ink);
+  font: 11px/1 var(--font-art);
+  white-space: pre;
+  letter-spacing: -0.06em;   /* glyphs overlap ~0.6px so solid blocks show no seams */
+  font-kerning: none;
+  font-variant-ligatures: none;
+}
+#art i { font-style: normal; }
+
+.empty { width: min(380px, calc(100% - 32px)); background: var(--surface); border-radius: var(--radius-l); overflow: hidden; }
+.empty__art { height: 120px; display: flex; align-items: center; justify-content: center; background: var(--brand-green-deep); }
+.empty__art svg { width: 66px; height: 66px; shape-rendering: crispEdges; }
+.empty__body { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 18px; }
+.empty__title { margin: 0; font: 600 16px/1.3 var(--font-sans); }
+.empty__text { margin: 0 0 6px; font-size: 14px; color: var(--muted); }
+
+.transport { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-3); }
+.transport input[type="range"] { flex: 1; min-width: 60px; }
+.frame { min-width: 10ch; text-align: right; font: 500 13px/1 var(--font-mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* Footer status: text + icon + colour, never colour alone */
+.foot {
+  grid-area: foot;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: 32px;
+  padding: 0 var(--space-2);
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: var(--radius-pill);
+  font: 600 13px/1.2 var(--font-sans);
+  background: var(--surface-sunk);
+  color: var(--muted);
+}
+.chip svg { width: 14px; height: 14px; flex-shrink: 0; }
+.chip--ok { background: var(--status-ok-bg); color: var(--status-ok-fg); }
+.chip--warn { background: var(--status-warn-bg); color: var(--status-warn-fg); }
+.chip--stop { background: var(--status-stop-bg); color: var(--status-stop-fg); }
+.chip--busy { color: var(--ink); }
+.perf { font: 500 12px/1.3 var(--font-mono); color: var(--muted); text-align: right; }
+
+.veil {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: grid;
+  place-items: center;
+  background: rgba(10, 10, 10, .88);
+  box-shadow: inset 0 0 0 4px var(--brand-green);
+  pointer-events: none;
+}
+.veil p { margin: 0; font: 400 24px/1 var(--font-display); color: var(--lime); }
+
+@media (max-width: 860px) {
+  .app {
+    height: auto;
+    min-height: 100vh;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto auto auto;
+    grid-template-areas: "top" "stage" "side" "foot";
+  }
+  .stage { height: 62vh; min-height: 340px; }
+  .side { overflow: visible; }
+  .actions { width: 100%; }
+  .actions .btn { flex: 1; }
+  .btn .key { display: none; }
+  .transport { gap: 6px; }
+  .transport input[type="range"] { min-width: 40px; }
+  .frame { min-width: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; }
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <div class="brand">
+      <h1 class="brand__name">ASCII Studio</h1>
+      <span class="brand__by">by <b>PORTOKO</b></span>
+    </div>
+    <div class="actions">
+      <button id="copyBtn" class="btn btn--secondary" type="button" disabled>Copy embed</button>
+      <button id="exportBtn" class="btn btn--brand" type="button" disabled>Export HTML</button>
+    </div>
+  </header>
+
+  <aside class="side" aria-label="Settings">
+    <section class="card">
+      <h2>Source</h2>
+      <button id="pickBtn" class="drop" type="button">
+        <strong id="fileName">Choose a GIF</strong>
+        <span id="fileHint">Or drop or paste it anywhere. Up to 10 MB.</span>
+      </button>
+      <input id="fileInput" type="file" accept=".gif,image/gif" hidden>
+      <dl class="meta" id="meta" hidden>
+        <dt>Size</dt><dd id="mSize"></dd>
+        <dt>Frames</dt><dd id="mFrames"></dd>
+        <dt>Length</dt><dd id="mLength"></dd>
+        <dt>Output</dt><dd id="mGrid"></dd>
+      </dl>
+    </section>
+
+    <section class="card">
+      <h2 id="modeLabel">Style</h2>
+      <fieldset class="seg" aria-labelledby="modeLabel">
+        <label><input type="radio" name="mode" value="cp437" checked><span>Blocks</span></label>
+        <label><input type="radio" name="mode" value="hybrid"><span>ASCII mix</span></label>
+      </fieldset>
+    </section>
+
+    <section class="card">
+      <div class="card__head">
+        <h2>Adjust</h2>
+        <button id="resetBtn" class="link" type="button">Reset</button>
+      </div>
+      <div class="fields">
+        <label class="field">
+          <span class="field__head"><span>Columns</span><output id="oCols"></output></span>
+          <input id="cols" type="range" min="40" max="160" step="1">
+        </label>
+        <label class="field">
+          <span class="field__head"><span>Brightness</span><output id="oBright"></output></span>
+          <input id="bright" type="range" min="0.7" max="2.4" step="0.05">
+        </label>
+        <label class="field">
+          <span class="field__head"><span>Contrast</span><output id="oContrast"></output></span>
+          <input id="contrast" type="range" min="0.7" max="1.8" step="0.05">
+        </label>
+        <label class="field">
+          <span class="field__head"><span>Saturation</span><output id="oColor"></output></span>
+          <input id="color" type="range" min="0" max="200" step="5">
+        </label>
+        <label class="field">
+          <span class="field__head"><span>Trim bottom</span><output id="oCrop"></output></span>
+          <input id="crop" type="range" min="0" max="25" step="1">
+        </label>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2 id="detailLabel">Color detail</h2>
+      <fieldset class="seg" style="--n:3" aria-labelledby="detailLabel">
+        <label><input type="radio" name="detail" value="8"><span>High</span></label>
+        <label><input type="radio" name="detail" value="16" checked><span>Balanced</span></label>
+        <label><input type="radio" name="detail" value="32"><span>Small</span></label>
+      </fieldset>
+      <p class="hint">Export size <b id="estSize">–</b></p>
+    </section>
+  </aside>
+
+  <main class="stage">
+    <div class="viewport" id="viewport" tabindex="0" aria-label="Preview. Space plays or pauses, arrow keys step frames.">
+      <pre id="art" role="img" aria-label="ASCII preview" hidden></pre>
+      <div class="empty" id="empty">
+        <div class="empty__art" id="emptyArt" aria-hidden="true"></div>
+        <div class="empty__body">
+          <p class="empty__title">Drop a GIF to start</p>
+          <p class="empty__text">Paste it, drop it, or pick a file. Up to 10 MB and 300 frames. The file never leaves your browser.</p>
+          <button id="emptyPickBtn" class="btn" type="button">Choose a GIF</button>
+        </div>
+      </div>
+    </div>
+    <div class="transport">
+      <button id="playBtn" class="btn" type="button" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path id="playIcon" fill="currentColor" d="M7 4.5v15l13-7.5z"/></svg>
+        <span id="playLabel">Play</span><span class="key">Space</span>
+      </button>
+      <button id="prevBtn" class="btn btn--secondary btn--icon" type="button" aria-label="Previous frame" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M18 5v14L8 12zM5 5h2.5v14H5z"/></svg>
+      </button>
+      <button id="nextBtn" class="btn btn--secondary btn--icon" type="button" aria-label="Next frame" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M6 5v14l10-7zM16.5 5H19v14h-2.5z"/></svg>
+      </button>
+      <input id="scrub" type="range" min="0" max="0" value="0" aria-label="Frame" disabled>
+      <span class="frame" id="frameInfo">0 / 0</span>
+    </div>
+  </main>
+
+  <footer class="foot">
+    <span id="status" class="chip" role="status" aria-live="polite">Ready</span>
+    <span id="perf" class="perf"></span>
+  </footer>
+</div>
+<div class="veil" id="veil" hidden><p>DROP GIF</p></div>
+
+<script>
+'use strict';
+(() => {
+const $ = id => document.getElementById(id);
+
+/* ---------- Limits and constants ---------- */
+const MAX_FILE = 10 * 1024 * 1024;
+const MAX_FRAMES = 300;
+const MAX_PIXELS = 16e6;          // logical screen, e.g. 4000 x 4000
+const MAX_COLS = 160;
+const SRC_W = MAX_COLS * 2;       // frames are kept at this width, enough for the densest grid
+const ART_CHARS = ' .:-+░▒▓█▀▄▌▐─│╢╬';
+// Google Fonts subset with only the glyphs the art uses: a few KB, same font in app and export
+const ART_FONT_URL = 'https://fonts.googleapis.com/css2?family=Noto+Sans+Mono&display=swap&text=' + encodeURIComponent(ART_CHARS);
+const ART_FONT_STACK = '"Noto Sans Mono",Consolas,Menlo,"DejaVu Sans Mono","Liberation Mono","Courier New",monospace';
+const OVERLAP = 0.06;          // em, must match letter-spacing on #art and in the export
+const STORE_KEY = 'portoko.ascii-studio.v1';
+const DEFAULTS = { cols: 105, bright: 1.45, contrast: 1.1, color: 130, crop: 12, mode: 'cp437', detail: 16 };
+const SLIDERS = {
+  cols: v => String(v),
+  bright: v => (+v).toFixed(2),
+  contrast: v => (+v).toFixed(2),
+  color: v => v + '%',
+  crop: v => v + '%'
+};
+const HYBRID_RAMP = [
+  [' ', 0], ['.', .06], [':', .14], ['-', .22], ['░', .30], ['+', .38],
+  ['▒', .50], ['╢', .62], ['▓', .72], ['╬', .84], ['█', 1]
+];
+
+/* ---------- Elements ---------- */
+const art = $('art'), viewport = $('viewport'), scrub = $('scrub'), statusEl = $('status');
+const fileInput = $('fileInput'), veil = $('veil');
+
+/* ---------- State ---------- */
+const S = { ...DEFAULTS };
+let frames = [];                  // [{ canvas, delay }] downscaled, composited frames
+let source = null;                // { width, height, bytes, name }
+let fileBase = 'ascii-motion';
+let index = 0, playing = true, raf = 0, due = 0;
+let cache = new Map();            // frame index -> { html, bytes, ms }
+let version = 0, loadToken = 0, busy = false;
+let palette = [], paletteMap = new Map(), cssCount = 0;
+let geom = { cols: 0, rows: 0, srcH: 0 };
+let cellRatio = 0.6;              // glyph width / line height, measured from the real font
+const lut = new Float32Array(256);
+let R, G, B, V;
+const sCv = document.createElement('canvas');
+const sCx = sCv.getContext('2d', { willReadFrequently: true });
+const paletteStyle = document.createElement('style');
+document.head.append(paletteStyle);
+
+/* ---------- Helpers ---------- */
+const u16 = (b, p) => b[p] | (b[p + 1] << 8);
+const nextFrame = () => new Promise(r => requestAnimationFrame(() => r()));
+const hex = key => '#' + key.toString(16).padStart(6, '0');
+const escAttr = s => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+const isGif = f => f && (/\.gif$/i.test(f.name) || f.type === 'image/gif');
+function fmtBytes(n) {
+  if (n < 1024) return n + ' B';
+  if (n < 1024 * 1024) return (n / 1024).toFixed(0) + ' KB';
+  return (n / 1024 / 1024).toFixed(1) + ' MB';
+}
+
+const ICONS = {
+  ok: '<path d="M5 12l5 5 9-10"/>',
+  warn: '<path d="M12 3l10 18H2z"/><path d="M12 10v4M12 17.5v.5"/>',
+  stop: '<circle cx="12" cy="12" r="9"/><path d="M8 8l8 8M16 8l-8 8"/>'
+};
+function say(kind, msg) {
+  statusEl.className = 'chip chip--' + kind;
+  statusEl.innerHTML = ICONS[kind]
+    ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICONS[kind] + '</svg><span></span>'
+    : '<span></span>';
+  statusEl.lastChild.textContent = msg;
+}
+
+/* ---------- GIF decoding ---------- */
+class GifTruncated extends Error {}
+
+// LZW with a bit accumulator. Returns how many indices were decoded so a
+// truncated frame leaves the rest of the canvas alone instead of painting colour 0.
+function decodeLZW(data, minCodeSize, out) {
+  if (minCodeSize < 2 || minCodeSize > 8) throw new Error('A frame in this GIF is corrupt.');
+  const expected = out.length, clear = 1 << minCodeSize, eoi = clear + 1;
+  const prefix = new Int16Array(4096), suffix = new Uint8Array(4096), stack = new Uint8Array(4097);
+  for (let i = 0; i < clear; i++) suffix[i] = i;
+  let size = minCodeSize + 1, mask = (1 << size) - 1, next = eoi + 1, old = -1, first = 0;
+  let acc = 0, bits = 0, ip = 0, op = 0;
+  const n = data.length;
+  while (op < expected) {
+    while (bits < size) {
+      if (ip >= n) return op;
+      acc |= data[ip++] << bits;
+      bits += 8;
+    }
+    const code = acc & mask;
+    acc >>>= size;
+    bits -= size;
+    if (code === clear) { size = minCodeSize + 1; mask = (1 << size) - 1; next = eoi + 1; old = -1; continue; }
+    if (code === eoi) break;
+    if (code > next || (code === next && old === -1)) break;   // corrupt stream: keep what we have
+    let sp = 0, cur = code;
+    if (code === next) { stack[sp++] = first; cur = old; }
+    while (cur >= clear) { stack[sp++] = suffix[cur]; cur = prefix[cur]; }
+    first = cur;
+    stack[sp++] = cur;
+    while (sp && op < expected) out[op++] = stack[--sp];
+    if (old !== -1 && next < 4096) {
+      prefix[next] = old;
+      suffix[next] = first;
+      next++;
+      if (next === mask + 1 && size < 12) { size++; mask = (1 << size) - 1; }
+    }
+    old = code;
+  }
+  return op;
+}
+
+// Generator: yields the composited RGBA canvas after each frame. The caller must
+// copy what it needs before asking for the next frame (the buffer is reused).
+function* decodeGIF(buffer) {
+  const b = new Uint8Array(buffer);
+  let p = 0;
+  const need = n => { if (p + n > b.length) throw new GifTruncated(); };
+  if (b.length < 13 || b[0] !== 0x47 || b[1] !== 0x49 || b[2] !== 0x46) throw new Error('This file is not a GIF.');
+  const w = u16(b, 6), h = u16(b, 8), packed = b[10];
+  p = 13;
+  if (!w || !h) throw new Error('This GIF has no size.');
+  if (w * h > MAX_PIXELS) throw new Error(`This GIF is ${w} × ${h}. The limit is 16 megapixels.`);
+  let globalPal = null;
+  if (packed & 0x80) {
+    const n = 3 << ((packed & 7) + 1);
+    need(n);
+    globalPal = b.subarray(p, p + n);
+    p += n;
+  }
+  yield { type: 'header', width: w, height: h };
+
+  // Browsers start from a transparent canvas and ignore the background colour; so do we.
+  const canvas = new Uint8ClampedArray(w * h * 4);
+  let gce = null, prev = null, restore = null, count = 0;
+  const skipSub = () => {
+    for (;;) { need(1); const n = b[p++]; if (!n) return; need(n); p += n; }
+  };
+  const readSub = () => {
+    const parts = [];
+    let total = 0;
+    for (;;) {
+      need(1);
+      const n = b[p++];
+      if (!n) break;
+      need(n);
+      parts.push(b.subarray(p, p + n));
+      total += n;
+      p += n;
+    }
+    const all = new Uint8Array(total);
+    let o = 0;
+    for (const part of parts) { all.set(part, o); o += part.length; }
+    return all;
+  };
+  const clearRect = r => {
+    const x1 = Math.min(w, r.x + r.w), y1 = Math.min(h, r.y + r.h);
+    if (r.x >= x1) return;
+    for (let yy = r.y; yy < y1; yy++) canvas.fill(0, (yy * w + r.x) * 4, (yy * w + x1) * 4);
+  };
+
+  while (p < b.length) {
+    const marker = b[p++];
+    if (marker === 0x3b) return;
+    if (marker === 0x21) {
+      need(1);
+      const label = b[p++];
+      if (label === 0xf9) {
+        need(1);
+        const n = b[p];
+        if (n >= 4) {
+          need(n + 1);
+          const f = b[p + 1], d = u16(b, p + 2) * 10;
+          gce = {
+            disposal: (f >> 2) & 7,
+            delay: d <= 10 ? 100 : d,             // browsers play 0 and 10 ms frames at 100 ms
+            transparent: (f & 1) ? b[p + 4] : -1
+          };
+        }
+        p += 1 + n;
+      }
+      skipSub();
+      continue;
+    }
+    if (marker !== 0x2c) {
+      if (count) return;                          // trailing junk after valid frames
+      throw new Error('This GIF has an unknown structure.');
+    }
+
+    need(9);
+    const x = u16(b, p), y = u16(b, p + 2), fw = u16(b, p + 4), fh = u16(b, p + 6), ip = b[p + 8];
+    p += 9;
+    let pal = globalPal;
+    if (ip & 0x80) {
+      const n = 3 << ((ip & 7) + 1);
+      need(n);
+      pal = b.subarray(p, p + n);
+      p += n;
+    }
+    if (!pal) throw new Error('This GIF has no color table.');
+
+    if (prev) {
+      if (prev.disposal === 2) clearRect(prev);
+      else if (prev.disposal === 3 && restore) canvas.set(restore);
+    }
+    const g = gce || { delay: 100, disposal: 0, transparent: -1 };
+    restore = g.disposal === 3 ? canvas.slice() : null;
+
+    need(1);
+    const minCode = b[p++];
+    const data = readSub();
+    const idx = new Uint8Array(fw * fh);
+    const got = fw && fh ? decodeLZW(data, minCode, idx) : 0;
+
+    // Row order (interlaced GIFs store rows in 4 passes)
+    let rows;
+    if (ip & 0x40) {
+      rows = [];
+      for (const [start, step] of [[0, 8], [4, 8], [2, 4], [1, 2]]) {
+        for (let yy = start; yy < fh; yy += step) rows.push(yy);
+      }
+    }
+    // Frames that stick out past the logical screen are clipped, as browsers do
+    let pos = 0;
+    for (let r = 0; r < fh && pos < got; r++) {
+      const cy = y + (rows ? rows[r] : r);
+      if (cy >= h) { pos += fw; continue; }
+      let q = (cy * w + x) * 4;
+      for (let xx = 0; xx < fw; xx++, q += 4) {
+        if (pos >= got) break;
+        const ci = idx[pos++];
+        if (x + xx >= w || ci === g.transparent) continue;
+        const pi = ci * 3;
+        if (pi + 2 >= pal.length) continue;
+        canvas[q] = pal[pi]; canvas[q + 1] = pal[pi + 1]; canvas[q + 2] = pal[pi + 2]; canvas[q + 3] = 255;
+      }
+    }
+
+    count++;
+    yield { type: 'frame', pixels: canvas, delay: g.delay };
+    prev = { x, y, w: fw, h: fh, disposal: g.disposal };
+    gce = null;
+    if (count >= MAX_FRAMES) {
+      if (p < b.length && b[p] !== 0x3b) yield { type: 'limit' };
+      return;
+    }
+  }
+}
+
+/* ---------- Loading ---------- */
+async function loadFile(file) {
+  if (!file) return;
+  // Validate before touching the current work, so a bad drop doesn't wipe it
+  if (!isGif(file)) { say('stop', `${file.name || 'That file'} is not a GIF.`); return; }
+  if (file.size > MAX_FILE) { say('stop', `That GIF is ${fmtBytes(file.size)}. The limit is 10 MB.`); return; }
+  if (!file.size) { say('stop', 'That file is empty.'); return; }
+
+  const token = ++loadToken;
+  say('busy', 'Reading the GIF…');
+  const t0 = performance.now();
+  let buffer;
+  try { buffer = await file.arrayBuffer(); }
+  catch { if (token === loadToken) say('stop', 'The browser could not read that file.'); return; }
+  if (token !== loadToken) return;
+
+  const out = [];
+  let warn = '', W = 0, H = 0, full, fctx, img, sw = 0, sh = 0, lastYield = performance.now();
+  try {
+    for (const ev of decodeGIF(buffer)) {
+      if (ev.type === 'header') {
+        W = ev.width; H = ev.height;
+        full = document.createElement('canvas');
+        full.width = W; full.height = H;
+        fctx = full.getContext('2d');
+        sw = Math.min(W, SRC_W);
+        sh = Math.max(1, Math.round(H * sw / W));
+      } else if (ev.type === 'frame') {
+        if (!img) img = new ImageData(ev.pixels, W, H);
+        fctx.putImageData(img, 0, 0);
+        const c = document.createElement('canvas');
+        c.width = sw; c.height = sh;
+        const cx = c.getContext('2d');
+        cx.imageSmoothingQuality = 'high';
+        cx.drawImage(full, 0, 0, sw, sh);
+        out.push({ canvas: c, delay: ev.delay });
+        if (performance.now() - lastYield > 32) {
+          say('busy', `Decoding… ${out.length} frames`);
+          await nextFrame();
+          if (token !== loadToken) return;
+          lastYield = performance.now();
+        }
+      } else if (ev.type === 'limit') {
+        warn = `Only the first ${MAX_FRAMES} frames were loaded.`;
+      }
+    }
+  } catch (e) {
+    if (token !== loadToken) return;
+    if (e instanceof GifTruncated && out.length) warn = `The file looks cut off. Loaded the first ${out.length} frames.`;
+    else { say('stop', e instanceof GifTruncated ? 'The file is cut off before its first frame.' : e.message); return; }
+  }
+  if (token !== loadToken) return;
+  if (!out.length) { say('stop', 'This GIF has no frames.'); return; }
+
+  frames = out;
+  source = { width: W, height: H, bytes: file.size, name: file.name };
+  fileBase = file.name.replace(/\.gif$/i, '').replace(/[^a-z0-9_-]+/gi, '-').replace(/^-+|-+$/g, '') || 'ascii-motion';
+  index = 0;
+  $('fileName').textContent = file.name;
+  $('fileHint').textContent = 'Choose another GIF';
+  art.setAttribute('aria-label', `ASCII preview of ${file.name}`);
+  $('empty').hidden = true;
+  art.hidden = false;
+  scrub.max = String(frames.length - 1);
+  setEnabled(true);
+  invalidate();
+  setPlaying(true);
+  const ms = Math.round(performance.now() - t0);
+  if (warn) say('warn', warn);
+  else say('ok', `Loaded ${frames.length} ${frames.length === 1 ? 'frame' : 'frames'} in ${ms} ms`);
+}
+
+function setEnabled(on) {
+  const anim = on && frames.length > 1;
+  $('exportBtn').disabled = $('copyBtn').disabled = !on || busy;
+  $('playBtn').disabled = $('prevBtn').disabled = $('nextBtn').disabled = scrub.disabled = !anim;
+}
+
+function updateMeta() {
+  if (!source) return;
+  const total = frames.reduce((s, f) => s + f.delay, 0);
+  $('mSize').textContent = `${source.width} × ${source.height} · ${fmtBytes(source.bytes)}`;
+  $('mFrames').textContent = String(frames.length);
+  $('mLength').textContent = (total / 1000).toFixed(2) + ' s';
+  $('mGrid').textContent = `${geom.cols} × ${geom.rows} chars`;
+  $('meta').hidden = false;
+}
+
+/* ---------- Rendering ---------- */
+function measureCell() {
+  const c = document.createElement('canvas').getContext('2d');
+  c.font = '100px ' + getComputedStyle(art).fontFamily;
+  const w = c.measureText('█').width / 100;
+  cellRatio = (w > 0.4 && w < 0.8 ? w : 0.6) - OVERLAP;
+}
+
+// Call after any setting change. Drops the frame cache and re-renders the frame on screen.
+function invalidate() {
+  version++;
+  cache.clear();
+  palette = [];
+  paletteMap.clear();
+  cssCount = 0;
+  paletteStyle.textContent = '';
+  const gi = 1 / S.bright;
+  for (let i = 0; i < 256; i++) {
+    const v = (Math.pow(i / 255, gi) - 0.5) * S.contrast + 0.5;
+    lut[i] = v < 0 ? 0 : v > 1 ? 1 : v;
+  }
+  if (!frames.length) return;
+  const f = frames[0].canvas;
+  const srcH = Math.max(1, Math.floor(f.height * (1 - S.crop / 100)));
+  geom = { cols: S.cols, rows: Math.max(2, Math.round(S.cols * (srcH / f.width) * cellRatio)), srcH };
+  const n = geom.cols * geom.rows * 4;
+  if (!R || R.length < n) { R = new Float32Array(n); G = new Float32Array(n); B = new Float32Array(n); V = new Float32Array(n); }
+  fit();
+  updateMeta();
+  show(index);
+  scheduleEstimate();
+}
+
+function colorIndex(r, g, b) {
+  const step = S.detail;
+  let qr = Math.round(r * 255 / step) * step, qg = Math.round(g * 255 / step) * step, qb = Math.round(b * 255 / step) * step;
+  if (qr > 255) qr = 255;
+  if (qg > 255) qg = 255;
+  if (qb > 255) qb = 255;
+  const key = (qr << 16) | (qg << 8) | qb;
+  let i = paletteMap.get(key);
+  if (i === undefined) { i = palette.length; palette.push(key); paletteMap.set(key, i); }
+  return i;
+}
+
+function rampGlyph(v) {
+  let best = ' ', min = Infinity;
+  for (const [c, d] of HYBRID_RAMP) { const k = Math.abs(d - v); if (k < min) { min = k; best = c; } }
+  return best;
+}
+
+function renderFrame(i) {
+  const hit = cache.get(i);
+  if (hit) return hit;
+  const t0 = performance.now();
+  const { cols, rows, srcH } = geom, cw = cols * 2, ch = rows * 2;
+  if (sCv.width !== cw || sCv.height !== ch) { sCv.width = cw; sCv.height = ch; }
+  sCx.imageSmoothingEnabled = true;
+  sCx.imageSmoothingQuality = 'high';
+  sCx.fillStyle = '#000';
+  sCx.fillRect(0, 0, cw, ch);
+  const src = frames[i].canvas;
+  sCx.drawImage(src, 0, 0, src.width, srcH, 0, 0, cw, ch);
+  const d = sCx.getImageData(0, 0, cw, ch).data;
+
+  // Tone pass: lookup table for gamma + contrast, then saturation around luminance
+  const sat = S.color / 100, n = cw * ch;
+  for (let k = 0, p = 0; k < n; k++, p += 4) {
+    let r = lut[d[p]], g = lut[d[p + 1]], b = lut[d[p + 2]];
+    const gray = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    r = gray + (r - gray) * sat; g = gray + (g - gray) * sat; b = gray + (b - gray) * sat;
+    r = r < 0 ? 0 : r > 1 ? 1 : r;
+    g = g < 0 ? 0 : g > 1 ? 1 : g;
+    b = b < 0 ? 0 : b > 1 ? 1 : b;
+    R[k] = r; G[k] = g; B[k] = b;
+    V[k] = 0.35 * gray + 0.65 * (r > g ? (r > b ? r : b) : (g > b ? g : b));
+  }
+
+  const cp437 = S.mode === 'cp437';
+  let html = '', bytes = 0, active = -1, run = '', runBytes = 0;
+  const flush = () => {
+    if (!run) return;
+    if (active < 0) { html += run; bytes += runBytes; }
+    else { const tag = '<i class=c' + active + '>'; html += tag + run + '</i>'; bytes += tag.length + runBytes + 4; }
+    run = ''; runBytes = 0;
+  };
+  for (let y = 0; y < rows; y++) {
+    active = -1;
+    const row0 = y * 2 * cw, row1 = row0 + cw;
+    for (let x = 0; x < cols; x++) {
+      const tl = row0 + x * 2, tr = tl + 1, bl = row1 + x * 2, br = bl + 1;
+      const vtl = V[tl], vtr = V[tr], vbl = V[bl], vbr = V[br];
+      const avg = (vtl + vtr + vbl + vbr) * 0.25;
+      let glyph = ' ', a = -1, b2 = -1;
+      if (avg >= 0.08) {
+        const top = (vtl + vtr) * 0.5, bot = (vbl + vbr) * 0.5, left = (vtl + vbl) * 0.5, right = (vtr + vbr) * 0.5;
+        if (cp437) {
+          if (avg >= 0.8) glyph = '█';
+          else if (top - bot > 0.16 && top > 0.25) { glyph = '▀'; a = tl; b2 = tr; }
+          else if (bot - top > 0.16 && bot > 0.25) { glyph = '▄'; a = bl; b2 = br; }
+          else if (left - right > 0.16 && left > 0.25) { glyph = '▌'; a = tl; b2 = bl; }
+          else if (right - left > 0.16 && right > 0.25) { glyph = '▐'; a = tr; b2 = br; }
+          else glyph = avg >= 0.55 ? '▓' : avg >= 0.3 ? '▒' : '░';
+        } else if (Math.abs(top - bot) > 0.24 && avg < 0.45) glyph = '─';
+        else if (Math.abs(left - right) > 0.24 && avg < 0.45) glyph = '│';
+        else glyph = rampGlyph(avg);
+      }
+      // Spaces have no colour, so they join whatever run is open: fewer tags
+      if (glyph === ' ') { run += ' '; runBytes++; continue; }
+      let r, g, b;
+      if (a >= 0) { r = (R[a] + R[b2]) * 0.5; g = (G[a] + G[b2]) * 0.5; b = (B[a] + B[b2]) * 0.5; }
+      else {
+        r = (R[tl] + R[tr] + R[bl] + R[br]) * 0.25;
+        g = (G[tl] + G[tr] + G[bl] + G[br]) * 0.25;
+        b = (B[tl] + B[tr] + B[bl] + B[br]) * 0.25;
+      }
+      const ci = colorIndex(r, g, b);
+      if (ci !== active) {
+        if (active >= 0) flush();
+        active = ci;           // pending spaces simply take this colour
+      }
+      run += glyph;
+      runBytes += glyph.charCodeAt(0) > 127 ? 3 : 1;
+    }
+    flush();
+    if (y < rows - 1) { html += '\n'; bytes++; }
+  }
+  const entry = { html, bytes, ms: performance.now() - t0 };
+  cache.set(i, entry);
+  return entry;
+}
+
+function syncPalette() {
+  const sheet = paletteStyle.sheet;
+  if (!sheet) return;
+  while (cssCount < palette.length) {
+    sheet.insertRule(`#art .c${cssCount}{color:${hex(palette[cssCount])}}`, sheet.cssRules.length);
+    cssCount++;
+  }
+}
+
+let shownHtml = null;
+function show(i) {
+  if (!frames.length) return;
+  const fr = renderFrame(i);
+  syncPalette();
+  if (fr.html !== shownHtml) { art.innerHTML = fr.html; shownHtml = fr.html; }
+  scrub.value = String(i);
+  $('frameInfo').textContent = `${i + 1} / ${frames.length}`;
+  $('perf').textContent = `${geom.cols}×${geom.rows} · ${fr.ms.toFixed(1)} ms/frame`;
+}
+
+function fit() {
+  if (!geom.cols) return;
+  const w = viewport.clientWidth - 32, h = viewport.clientHeight - 32;
+  if (w <= 0 || h <= 0) return;
+  const fs = Math.max(2, Math.min(w / (geom.cols * cellRatio), h / geom.rows, 16));
+  art.style.fontSize = fs.toFixed(2) + 'px';
+}
+
+/* ---------- Playback (rAF clock, no drift, pauses itself in hidden tabs) ---------- */
+function tick(now) {
+  raf = requestAnimationFrame(tick);
+  if (now < due) return;
+  index = (index + 1) % frames.length;
+  show(index);
+  const d = frames[index].delay;
+  due = now - due < 100 ? due + d : now + d;
+}
+function setPlaying(p) {
+  playing = p && frames.length > 1;
+  cancelAnimationFrame(raf);
+  raf = 0;
+  $('playLabel').textContent = playing ? 'Pause' : 'Play';
+  $('playIcon').setAttribute('d', playing ? 'M6 4h4v16H6zM14 4h4v16h-4z' : 'M7 4.5v15l13-7.5z');
+  if (playing) { due = performance.now() + frames[index].delay; raf = requestAnimationFrame(tick); }
+}
+function step(dir) {
+  if (frames.length < 2) return;
+  setPlaying(false);
+  index = (index + dir + frames.length) % frames.length;
+  show(index);
+}
+
+/* ---------- Export size estimate ---------- */
+let estTimer = 0;
+function scheduleEstimate() {
+  clearTimeout(estTimer);
+  estTimer = setTimeout(estimate, 300);
+}
+function estimate() {
+  if (!cache.size) { $('estSize').textContent = '–'; return; }
+  let sum = 0;
+  for (const e of cache.values()) sum += e.bytes;
+  const total = sum / cache.size * frames.length + palette.length * 30 + 4000;
+  $('estSize').textContent = (cache.size < frames.length ? '≈ ' : '') + fmtBytes(Math.round(total));
+}
+
+/* ---------- Export ---------- */
+// This function is shipped inside the export as-is (via toString), so it stays ES5-friendly.
+function asciiPlayer(id, D) {
+  var root = document.getElementById(id);
+  if (!root) return;
+  var pre = root.querySelector('pre'), btn = root.querySelector('button'), F = D.f;
+  var i = 0, raf = 0, due = 0, seen = true, on = true, lastW = -1;
+  if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) on = false;
+  function draw() { pre.innerHTML = F[i][1]; }
+  function label() { btn.textContent = on ? 'Pause' : 'Play'; }
+  function tick(t) {
+    raf = requestAnimationFrame(tick);
+    if (t < due) return;
+    i = (i + 1) % F.length;
+    draw();
+    due = t - due < 100 ? due + F[i][0] : t + F[i][0];
+  }
+  function sync() {
+    var go = on && seen && !document.hidden && F.length > 1;
+    if (go && !raf) { due = performance.now() + F[i][0]; raf = requestAnimationFrame(tick); }
+    else if (!go && raf) { cancelAnimationFrame(raf); raf = 0; }
+  }
+  function fit(force) {
+    var w = root.clientWidth - 32;
+    if (w <= 0 || (w === lastW && force !== true)) return;
+    lastW = w;
+    var k = D.k;
+    try {
+      var c = document.createElement('canvas').getContext('2d');
+      c.font = '100px ' + getComputedStyle(pre).fontFamily;
+      var m = c.measureText('█').width / 100;
+      if (m > 0.4 && m < 0.8) k = m - D.o;
+    } catch (e) {}
+    pre.style.fontSize = Math.min(D.m, w / (D.c * k)).toFixed(2) + 'px';
+  }
+  btn.addEventListener('click', function () { on = !on; label(); sync(); });
+  if ('IntersectionObserver' in window) new IntersectionObserver(function (e) { seen = e[0].isIntersecting; sync(); }).observe(root);
+  document.addEventListener('visibilitychange', sync);
+  if ('ResizeObserver' in window) new ResizeObserver(function () { fit(); }).observe(root);
+  else window.addEventListener('resize', function () { fit(); });
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { fit(true); });
+  if (F.length < 2) btn.hidden = true;
+  draw(); label(); fit(true); sync();
+}
+
+async function renderAll() {
+  let v = version, last = performance.now();
+  for (let i = 0; i < frames.length; i++) {
+    if (v !== version) { v = version; i = -1; continue; }   // settings changed mid-way: start over
+    renderFrame(i);
+    if (performance.now() - last > 32) {
+      say('busy', `Rendering ${i + 1} / ${frames.length}`);
+      await nextFrame();
+      last = performance.now();
+    }
+  }
+}
+
+function buildEmbed() {
+  const id = 'am-' + Math.random().toString(36).slice(2, 8);   // unique, so several embeds can share a page
+  const sel = '#' + id;
+  const css =
+    `${sel}{position:relative;width:100%;box-sizing:border-box;display:flex;justify-content:center;overflow:hidden;padding:16px;background:#000;border-radius:12px}` +
+    `${sel} pre{margin:0;color:#f2f1ec;font:11px/1 ${ART_FONT_STACK};white-space:pre;letter-spacing:-${OVERLAP}em;font-kerning:none;font-variant-ligatures:none}` +
+    `${sel} i{font-style:normal}` +
+    `${sel} button{position:absolute;right:10px;bottom:10px;padding:7px 12px;border:0;border-radius:999px;background:#f2f1ec;color:#0a0a0a;font:600 12px/1 system-ui,sans-serif;cursor:pointer;opacity:0;transition:opacity .15s}` +
+    `${sel}:hover button,${sel} button:focus-visible{opacity:1}` +
+    `${sel} button:focus-visible{outline:3px solid #2430b8;outline-offset:2px}` +
+    `@media (hover:none){${sel} button{opacity:.85}}` +
+    palette.map((k, i) => `${sel} .c${i}{color:${hex(k)}}`).join('');
+  const data = {
+    c: geom.cols,
+    k: +cellRatio.toFixed(4),
+    m: 12,
+    o: OVERLAP,
+    f: frames.map((f, i) => [f.delay, cache.get(i).html])
+  };
+  const json = JSON.stringify(data).replace(/<\//g, '<\\/');
+  return `<link rel="stylesheet" href="${escAttr(ART_FONT_URL)}">\n` +
+    `<style>${css}</style>\n` +
+    `<div class="ascii-motion" id="${id}"><pre role="img" aria-label="${escAttr('Animated ASCII art: ' + fileBase)}"></pre><button type="button">Pause</button></div>\n` +
+    `<script>(${asciiPlayer.toString()})(${JSON.stringify(id)},${json});<\/script>`;
+}
+
+async function withExport(fn) {
+  if (busy || !frames.length) return;
+  busy = true;
+  setEnabled(true);
+  try {
+    await renderAll();
+    syncPalette();
+    estimate();
+    await fn(buildEmbed());
+  } catch (e) {
+    say('stop', 'Export failed: ' + e.message);
+  } finally {
+    busy = false;
+    setEnabled(true);
+  }
+}
+
+$('exportBtn').addEventListener('click', () => withExport(snippet => {
+  const doc = `<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escAttr(fileBase)} · ASCII</title></head>` +
+    `<body style="margin:0;min-height:100vh;display:grid;place-items:center;background:#000;padding:16px;box-sizing:border-box">\n${snippet}\n</body></html>`;
+  const blob = new Blob([doc], { type: 'text/html;charset=utf-8' });
+  const url = URL.createObjectURL(blob), a = document.createElement('a');
+  a.href = url;
+  a.download = fileBase + '-ascii.html';
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+  say('ok', `Saved ${a.download} (${fmtBytes(blob.size)})`);
+}));
+
+$('copyBtn').addEventListener('click', () => withExport(async snippet => {
+  try {
+    await navigator.clipboard.writeText(snippet);
+  } catch {
+    // Fallback for browsers or iframes that block the async clipboard
+    const ta = document.createElement('textarea');
+    ta.value = snippet;
+    ta.setAttribute('readonly', '');
+    ta.style.cssText = 'position:fixed;opacity:0;top:0;left:0';
+    document.body.append(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    ta.remove();
+    if (!ok) { say('stop', 'The browser blocked the clipboard. Use Export HTML instead.'); return; }
+  }
+  say('ok', `Embed code copied (${fmtBytes(new Blob([snippet]).size)}). Paste it into any HTML page.`);
+}));
+
+/* ---------- Settings ---------- */
+function syncControls() {
+  for (const id of Object.keys(SLIDERS)) {
+    $(id).value = String(S[id]);
+    $('o' + id[0].toUpperCase() + id.slice(1)).textContent = SLIDERS[id](S[id]);
+  }
+  document.querySelector(`input[name="mode"][value="${S.mode}"]`).checked = true;
+  document.querySelector(`input[name="detail"][value="${S.detail}"]`).checked = true;
+}
+function save() {
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch {}
+}
+function restore() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORE_KEY) || 'null');
+    if (!saved) return;
+    for (const k of Object.keys(DEFAULTS)) {
+      if (typeof saved[k] === typeof DEFAULTS[k]) S[k] = saved[k];
+    }
+    if (!['cp437', 'hybrid'].includes(S.mode)) S.mode = DEFAULTS.mode;
+    if (![8, 16, 32].includes(S.detail)) S.detail = DEFAULTS.detail;
+  } catch {}
+}
+
+for (const id of Object.keys(SLIDERS)) {
+  $(id).addEventListener('input', e => {
+    S[id] = +e.target.value;
+    $('o' + id[0].toUpperCase() + id.slice(1)).textContent = SLIDERS[id](S[id]);
+    invalidate();
+    save();
+  });
+}
+document.querySelectorAll('input[name="mode"]').forEach(el => el.addEventListener('change', () => { S.mode = el.value; invalidate(); save(); }));
+document.querySelectorAll('input[name="detail"]').forEach(el => el.addEventListener('change', () => { S.detail = +el.value; invalidate(); save(); }));
+$('resetBtn').addEventListener('click', () => { Object.assign(S, DEFAULTS); syncControls(); invalidate(); save(); });
+
+/* ---------- Input: pick, drop anywhere, paste ---------- */
+$('pickBtn').addEventListener('click', () => fileInput.click());
+$('emptyPickBtn').addEventListener('click', () => fileInput.click());
+fileInput.addEventListener('change', () => { loadFile(fileInput.files[0]); fileInput.value = ''; });
+
+let dragDepth = 0;
+const hasFiles = e => Array.from((e.dataTransfer && e.dataTransfer.types) || []).includes('Files');
+window.addEventListener('dragenter', e => { if (!hasFiles(e)) return; e.preventDefault(); if (++dragDepth === 1) veil.hidden = false; });
+window.addEventListener('dragover', e => { if (!hasFiles(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; });
+window.addEventListener('dragleave', e => { if (!hasFiles(e)) return; if (--dragDepth <= 0) { dragDepth = 0; veil.hidden = true; } });
+window.addEventListener('drop', e => {
+  e.preventDefault();
+  dragDepth = 0;
+  veil.hidden = true;
+  const f = e.dataTransfer && e.dataTransfer.files[0];
+  if (f) loadFile(f);
+});
+window.addEventListener('paste', e => {
+  const f = Array.from((e.clipboardData && e.clipboardData.files) || []).find(isGif);
+  if (f) { e.preventDefault(); loadFile(f); }
+});
+
+/* ---------- Playback controls and keys ---------- */
+$('playBtn').addEventListener('click', () => setPlaying(!playing));
+$('prevBtn').addEventListener('click', () => step(-1));
+$('nextBtn').addEventListener('click', () => step(1));
+scrub.addEventListener('input', () => { setPlaying(false); index = +scrub.value; show(index); });
+document.addEventListener('keydown', e => {
+  if (e.ctrlKey || e.metaKey || e.altKey || !frames.length) return;
+  // Only when focus is on the page or the preview, so Space never double-fires a focused button
+  if (e.target !== document.body && e.target !== viewport) return;
+  if (e.key === ' ' || e.key === 'k') { e.preventDefault(); setPlaying(!playing); }
+  else if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1); }
+  else if (e.key === 'ArrowRight') { e.preventDefault(); step(1); }
+});
+
+/* ---------- Empty state ornament: pixel kawung (four seeds, cecek dots) ---------- */
+(function drawKawung() {
+  const P = [
+    '...........',
+    '.XX..o..XX.',
+    '.XXX...XXX.',
+    '..XXX.XXX..',
+    '...XX.XX...',
+    '.o...X...o.',
+    '...XX.XX...',
+    '..XXX.XXX..',
+    '.XXX...XXX.',
+    '.XX..o..XX.',
+    '...........'
+  ];
+  let r = '';
+  P.forEach((row, y) => [...row].forEach((c, x) => { if (c !== '.') r += `<rect x="${x}" y="${y}" width="1" height="1"/>`; }));
+  $('emptyArt').innerHTML = `<svg viewBox="0 0 11 11" fill="#d9ff5c">${r}</svg>`;
+})();
+
+/* ---------- Boot ---------- */
+restore();
+syncControls();
+new ResizeObserver(() => fit()).observe(viewport);
+
+const fontLink = document.createElement('link');
+fontLink.rel = 'stylesheet';
+fontLink.href = ART_FONT_URL;
+document.head.append(fontLink);
+measureCell();
+invalidate();
+// Re-measure once the art font arrives; the grid's row count depends on the glyph shape
+if (document.fonts) {
+  document.fonts.load('16px "Noto Sans Mono"', '█▀').then(() => {
+    const before = cellRatio;
+    measureCell();
+    if (Math.abs(before - cellRatio) > 0.002) invalidate(); else fit();
+  }).catch(() => {});
+}
+})();
+</script>
+</body>
+</html>
